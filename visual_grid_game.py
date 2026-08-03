@@ -21,7 +21,7 @@ class VisualGridHuntGame:
         self.height = height
         self.agent_pos = [4, 2]
         self.agent_direction = "Down"
-
+        
         # Create walls
         if custom_walls is not None:
             self.walls = set(custom_walls)
@@ -42,7 +42,7 @@ class VisualGridHuntGame:
             fy = random.randint(0, self.height - 1)
             food_pos = (fx, fy)
 
-            if food_pos != (4, 2) and food_pos not in self.walls:
+            if food_pos != (0, 0) and food_pos not in self.walls:
                 self.food_positions.add(food_pos)
 
         # Create opponent positions
@@ -54,7 +54,7 @@ class VisualGridHuntGame:
             opponent_pos = [ox, oy]
 
             if (
-                tuple(opponent_pos) != (4, 2)
+                tuple(opponent_pos) != (0, 0)
                 and tuple(opponent_pos) not in self.walls
                 and tuple(opponent_pos) not in self.food_positions
                 and opponent_pos not in self.opponents
@@ -74,7 +74,7 @@ class VisualGridHuntGame:
             }
 
             if (
-                trap_pos != (4, 2)
+                trap_pos != (0, 0)
                 and trap_pos not in self.walls
                 and trap_pos not in self.food_positions
                 and trap_pos not in opponent_positions
@@ -121,82 +121,63 @@ class VisualGridHuntGame:
             "Up": "Left",
             "Left": "Down",
             "Down": "Right",
-            "Right": "Up",
+            "Right": "Up"
         }
-
         self.agent_direction = left_turns[self.agent_direction]
+
+    def turn_right(self):
+        right_turns = {
+            "Up": "Right",
+            "Right": "Down",
+            "Down": "Left",
+            "Left": "Up",
+        }
+        self.agent_direction = right_turns[self.agent_direction]
 
     def get_forward_position(self):
         x, y = self.agent_pos
-
         if self.agent_direction == "Up":
             return [x, y + 1]
-
         elif self.agent_direction == "Down":
             return [x, y - 1]
-
         elif self.agent_direction == "Left":
             return [x - 1, y]
-
         else:
             return [x + 1, y]
 
     def execute_action(self, action: str):
-        """
-        Execute one movement action for the agent.
-        """
         self.steps += 1
         self.collision = False
 
         if action == "Suck":
             current_pos = tuple(self.agent_pos)
-
             if current_pos in self.food_positions:
                 self.food_positions.remove(current_pos)
                 self.score += 20
-                print("Food collected! Score increased by 20.")
-
             return
 
         elif action == "TurnLeft":
             self.turn_left()
             return
-
+        elif action == "TurnRight":
+            self.turn_right()
+            return
         elif action == "MoveForward":
             new_pos = self.get_forward_position()
-
         else:
             print(f"Unknown action: {action}")
             return
 
         new_x, new_y = new_pos
-
         outside_grid = (
-            new_x < 0
-            or new_x >= self.width
-            or new_y < 0
-            or new_y >= self.height
+            new_x < 0 or new_x >= self.width or
+            new_y < 0 or new_y >= self.height
         )
 
         if outside_grid or tuple(new_pos) in self.walls:
-            self.score -= 5
-            print("Wall ahead. Cannot move. Score reduced by 5.")
+            print("Wall ahead. Cannot move.")
         else:
             self.agent_pos = new_pos
-
-            # Toxic trap collision
-            if tuple(self.agent_pos) in self.toxic_traps:
-                self.score -= 15
-                print("Toxic trap encountered! Score reduced by 15.")
-
-        # Move opponents
-        for opponent in self.opponents:
-            self.move_opponent(opponent)
-
-            if opponent == self.agent_pos:
-                self.score -= 50
-                self.collision = True
-                print("Opponent collision! Score reduced by 50.")
 
     def move_opponent(self, opponent):
         """
@@ -225,26 +206,162 @@ class VisualGridHuntGame:
         End the game when all food is collected, the maximum
         number of steps is reached, or a collision occurs.
         """
-        return (
-            len(self.food_positions) == 0
-            or self.steps >= 60
-            or self.collision
-        )
-
+        return self.steps >= 60 or self.collision
 
 class SimpleReflexAgent:
+    """
+    A simple reflex agent that uses only the current percept.
+    It does not store any history.
+    """
 
     def sense_and_act(self, percept):
         if percept["food_here"]:
             return "Suck"
-
         elif percept["wall_ahead"]:
             return "TurnLeft"
-
         else:
             return "MoveForward"
 
 
+class ModelBasedAgent:
+
+    def __init__(self):
+        self.current_position = (4, 2)
+        self.direction = "Down"
+
+        self.visited_cells = {(4, 2)}
+        self.last_action = None
+        self.previous_percepts = []
+        self.repeated_states = {}
+
+    def update_internal_state(self, percept):
+        # Record the current percept
+        self.previous_percepts.append(percept.copy())
+
+        # Update estimated position or direction
+        # using the previous action
+        if self.last_action == "MoveForward":
+            x, y = self.current_position
+
+            if self.direction == "Up":
+                self.current_position = (x, y + 1)
+
+            elif self.direction == "Down":
+                self.current_position = (x, y - 1)
+
+            elif self.direction == "Left":
+                self.current_position = (x - 1, y)
+
+            elif self.direction == "Right":
+                self.current_position = (x + 1, y)
+
+            self.visited_cells.add(self.current_position)
+
+        elif self.last_action == "TurnLeft":
+            left_turns = {
+                "Up": "Left",
+                "Left": "Down",
+                "Down": "Right",
+                "Right": "Up"
+            }
+
+            self.direction = left_turns[self.direction]
+
+        elif self.last_action == "TurnRight":
+            right_turns = {
+                "Up": "Right",
+                "Right": "Down",
+                "Down": "Left",
+                "Left": "Up"
+            }
+
+            self.direction = right_turns[self.direction]
+
+    def get_cell_ahead(self):
+        x, y = self.current_position
+
+        if self.direction == "Up":
+            return (x, y + 1)
+
+        elif self.direction == "Down":
+            return (x, y - 1)
+
+        elif self.direction == "Left":
+            return (x - 1, y)
+
+        else:
+            return (x + 1, y)
+
+    def get_left_cell(self):
+        left_turns = {
+            "Up": "Left",
+            "Left": "Down",
+            "Down": "Right",
+            "Right": "Up"
+        }
+
+        left_direction = left_turns[self.direction]
+        x, y = self.current_position
+
+        if left_direction == "Up":
+            return (x, y + 1)
+
+        elif left_direction == "Down":
+            return (x, y - 1)
+
+        elif left_direction == "Left":
+            return (x - 1, y)
+
+        else:
+            return (x + 1, y)
+
+    def sense_and_act(self, percept):
+        # Update memory first
+        self.update_internal_state(percept)
+
+        state = (
+            self.current_position,
+            self.direction,
+            percept["wall_ahead"],
+            percept["food_here"]
+        )
+
+        self.repeated_states[state] = (
+            self.repeated_states.get(state, 0) + 1
+        )
+
+        left_cell = self.get_left_cell()
+        forward_cell = self.get_cell_ahead()
+
+        # IF food is here, collect it
+        if percept["food_here"]:
+            action = "Suck"
+
+        # IF the same state repeats, choose another direction
+        elif self.repeated_states[state] > 1:
+            action = "TurnRight"
+
+        # IF wall ahead and left cell was visited, turn right
+        elif (
+            percept["wall_ahead"]
+            and left_cell in self.visited_cells
+        ):
+            action = "TurnRight"
+
+        # IF wall ahead, turn left
+        elif percept["wall_ahead"]:
+            action = "TurnLeft"
+
+        # IF forward cell was visited, turn right
+        elif forward_cell in self.visited_cells:
+            action = "TurnRight"
+
+        # Otherwise move forward
+        else:
+            action = "MoveForward"
+
+        self.last_action = action
+        return action
 class GridGameGUI:
     """
     Tkinter graphical interface for the grid environment.
@@ -271,8 +388,7 @@ class GridGameGUI:
             num_traps=num_traps,
             custom_walls=walls,
         )
-
-        self.agent = SimpleReflexAgent()
+        self.agent = ModelBasedAgent()
 
         max_canvas_dimension = 600
 
@@ -450,11 +566,15 @@ class GridGameGUI:
                 percept = self.env.get_percept()
                 action = self.agent.sense_and_act(percept)
                 self.env.execute_action(action)
+                percept = self.env.get_percept()
 
                 print(
                     f"Percept: {percept} | "
                     f"Action: {action} | "
-                    f"Facing: {self.env.agent_direction}"
+                    f"Facing: {self.env.agent_direction} | "
+                    f"Estimated position: "
+                    f"{self.agent.current_position} | "
+                    f"Visited: {self.agent.visited_cells}"
                 )
 
                 self.draw_grid()
@@ -475,11 +595,6 @@ class GridGameGUI:
                         "Collision! Game Over! "
                         f"Final Score: {self.env.score}"
                     )
-                elif len(self.env.food_positions) == 0:
-                    end_text = (
-                        "All food collected! "
-                        f"Final Score: {self.env.score}"
-                    )
                 else:
                     end_text = (
                         "Maximum steps reached! "
@@ -490,35 +605,23 @@ class GridGameGUI:
                 self.start_button.config(state="normal")
 
         step()
-
+u_shaped_walls = {
+    (2, 1), (2, 2), (2, 3), (2, 4), (2, 5),
+    (3, 1), (4, 1), (5, 1), (6, 1),
+    (6, 2), (6, 3), (6, 4), (6, 5)
+}
 
 if __name__ == "__main__":
     root = tk.Tk()
-
-    u_shaped_walls = {
-        (2, 1),
-        (2, 2),
-        (2, 3),
-        (2, 4),
-        (2, 5),
-        (3, 1),
-        (4, 1),
-        (5, 1),
-        (6, 1),
-        (6, 2),
-        (6, 3),
-        (6, 4),
-        (6, 5),
-    }
 
     app = GridGameGUI(
         root,
         width=10,
         height=10,
-        num_food=0,
+        num_food=10,
         num_opponents=0,
         num_traps=0,
-        walls=u_shaped_walls,
+        walls=u_shaped_walls
     )
 
     root.mainloop()
