@@ -4,6 +4,8 @@ import heapq
 import math
 import random
 
+from logic_engine import KnowledgeBase
+
 
 class GreedyGridAgent:
     """A simple agent that moves randomly around the grid."""
@@ -21,6 +23,9 @@ class SearchAgent:
     def __init__(self, active_algo="AStar"):
         self.active_algo = active_algo
         self.plan = []
+        self.kb = KnowledgeBase()
+        self.kb.tell_rule(["TargetVisible", "HasDust"], "SafeToEngage")
+        self.kb.tell_rule(["SafeToEngage", "BloodseekerMissing"], "Retreat")
 
     def manhattan_distance(self, pos, goal):
         """
@@ -55,7 +60,8 @@ class SearchAgent:
         goal_pos,
         walls,
         grid_size,
-        heuristic_type="manhattan"
+        heuristic_type="manhattan",
+        tile_facts=None
     ):
         """
         Find a path from start_pos to goal_pos using A* Search.
@@ -63,6 +69,9 @@ class SearchAgent:
         Priority queue tuple:
         (f_cost, g_cost, current_pos, path_taken)
         """
+        if tile_facts is None:
+            tile_facts = {}
+
         priority_queue = []
         reached_states = set()
 
@@ -137,6 +146,13 @@ class SearchAgent:
                     and neighbor not in walls
                     and neighbor not in reached_states
                 ):
+                    self.kb.clear_facts()
+                    for fact in tile_facts.get(neighbor, []):
+                        self.kb.tell_fact(fact)
+                    self.kb.forward_chain()
+                    if "Retreat" in self.kb.facts:
+                        continue
+
                     new_g_cost = g_cost + 1
                     new_h_cost = heuristic(
                         neighbor,
@@ -206,13 +222,19 @@ class SearchAgent:
                     )
                 )
 
+                tile_facts = {
+                    (1, 0): ['TargetVisible', 'HasDust', 'BloodseekerMissing'],
+                    (0, 1): ['TargetVisible', 'HasDust'],
+                }
+
                 # Calculate the path using A* Search
                 self.plan = self.astar_search(
                     start_pos=current_pos,
                     goal_pos=goal_pos,
                     walls=walls,
                     grid_size=grid_size,
-                    heuristic_type="manhattan"
+                    heuristic_type="manhattan",
+                    tile_facts=tile_facts
                 )
 
             # Return one action from the planned path
